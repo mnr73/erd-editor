@@ -4,6 +4,8 @@ import { computed, nextTick, useTemplateRef, watch } from "vue";
 import { RESIZE_HANDLES } from "@/model/geometry";
 import { DEFAULT_NOTE_COLOR } from "@/model/palette";
 
+import { useCanvasCamera } from "./useCanvasCamera";
+
 /**
  * A free sticky note: a coloured card placed anywhere on the canvas, independent of tables and
  * sections. Drag it by its body, resize it with the 8 handles while selected, double-click (or just
@@ -17,7 +19,6 @@ const props = defineProps({
   dy: { type: Number, default: 0 },
   resizing: { type: Object, default: null }, // live rect during a resize drag
   editing: Boolean,
-  zoom: { type: Number, default: 1 },
   placeholder: { type: String, default: "" },
 });
 const emit = defineEmits([
@@ -34,8 +35,10 @@ const color = computed(() => props.note.color ?? DEFAULT_NOTE_COLOR);
 const mix = (pct, base = "var(--c-card)") =>
   `color-mix(in srgb, ${color.value} ${pct}%, ${base})`;
 
+// (the zoom is read here, not passed as a prop: only selected items re-render while zooming)
+const { view } = useCanvasCamera();
 const HANDLE = 9;
-const handleSize = computed(() => HANDLE / props.zoom);
+const handleSize = computed(() => HANDLE / view.value.zoom);
 const half = computed(() => handleSize.value / 2);
 const EDGE_HIT = 8;
 const CURSOR = {
@@ -63,7 +66,7 @@ function handleStyle(h) {
   return style;
 }
 const edges = computed(() => {
-  const t = EDGE_HIT / props.zoom;
+  const t = EDGE_HIT / view.value.zoom;
   const box = (h, style) => ({ h, style: { ...style, cursor: CURSOR[h] } });
   return [
     box("n", { top: `${-t / 2}px`, left: 0, right: 0, height: `${t}px` }),

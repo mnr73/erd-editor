@@ -10,14 +10,7 @@ import {
 import { useDocumentStore } from "@/stores/document";
 import { useEditorStore } from "@/stores/editor";
 
-import {
-    centerOn,
-    clampZoom,
-    fitRect,
-    panBy,
-    stepZoom,
-    zoomAt,
-} from "./viewport";
+import { centerOn, fitRect, panBy, stepZoom, zoomAt } from "./viewport";
 
 /** Space kept free at the minimap corner when fitting (minimap is 180x110 + 16px margin). */
 const FIT_OPTIONS = { padding: 56, inset: { bottom: 70 } };
@@ -35,14 +28,15 @@ export function useCanvasCamera() {
         doc.setView({ x: v.x, y: v.y, zoom: v.zoom });
     }
 
+    /** Run several `view => view` steps as one change (all the wheel events of a frame). */
+    const run = (steps) =>
+        set(steps.reduce((v, step) => step(v), { ...view.value }));
+
     const pan = (dx, dy) => set(panBy(view.value, dx, dy));
     const zoomTo = (zoom, anchor = middle()) =>
         set(zoomAt(view.value, zoom, anchor));
     const zoomStep = (dir, anchor = middle()) =>
         zoomTo(stepZoom(view.value.zoom, dir), anchor);
-    /** Wheel / pinch: multiplicative zoom around the pointer. */
-    const zoomBy = (factor, anchor) =>
-        zoomTo(clampZoom(view.value.zoom * factor), anchor);
 
     function fitAll() {
         const b = contentBounds(doc.doc);
@@ -79,10 +73,10 @@ export function useCanvasCamera() {
         view,
         size,
         set,
+        run,
         pan,
         zoomTo,
         zoomStep,
-        zoomBy,
         fitAll,
         fitSelection,
         focusRect,

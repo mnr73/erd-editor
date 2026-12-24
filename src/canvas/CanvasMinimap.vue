@@ -27,10 +27,17 @@ const editor = useEditorStore();
 const { view, size, set } = useCanvasCamera();
 
 const visible = computed(() => visibleWorldRect(view.value, size.value));
+const content = computed(() => contentBounds(doc.doc));
 const bounds = computed(() =>
-  unionRects([visible.value, contentBounds(doc.doc)].filter(Boolean)),
+  unionRects([visible.value, content.value].filter(Boolean)),
 );
-const tf = computed(() => minimapTransform(bounds.value, { w: W, h: H }));
+// Keeps the old object while the numbers are equal, so panning inside the content moves only the frame
+const tf = computed((old) => {
+  const next = minimapTransform(bounds.value, { w: W, h: H });
+  const same =
+    old && old.scale === next.scale && old.ox === next.ox && old.oy === next.oy;
+  return same ? old : next;
+});
 
 const toMini = (r) => ({
   left: `${r.x * tf.value.scale + tf.value.ox}px`,

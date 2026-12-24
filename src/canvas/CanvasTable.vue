@@ -28,6 +28,8 @@ import {
 import { useDocumentStore } from "@/stores/document";
 import { useEditorStore } from "@/stores/editor";
 
+import { useCanvasCamera } from "./useCanvasCamera";
+
 /**
  * One table card. Size comes from geometry.js (same numbers the minimap / fit use), position is the
  * document position plus the live drag offset. Columns show only name + type; attribute icons appear
@@ -43,7 +45,6 @@ const props = defineProps({
   dragging: Boolean,
   dx: { type: Number, default: 0 },
   dy: { type: Number, default: 0 },
-  zoom: { type: Number, default: 1 },
   fkKeys: { type: Set, required: true }, // `${tableId}.${columnId}` that are foreign keys
   indexKeys: { type: Set, required: true }, // `${tableId}.${columnId}` that are in some index
   litKeys: { type: Set, default: () => new Set() }, // columns at the ends of highlighted relations
@@ -64,6 +65,7 @@ const emit = defineEmits([
 const { t } = useI18n();
 const doc = useDocumentStore();
 const editor = useEditorStore();
+const camera = useCanvasCamera();
 const body = useTemplateRef("body");
 
 const width = computed(() => tableWidth(props.table));
@@ -183,7 +185,7 @@ function startReorder(e, index) {
 function moveReorder(e) {
   if (!reorder.value) return;
   const box = body.value.getBoundingClientRect();
-  const y = (e.clientY - box.top) / props.zoom - BODY_PAD;
+  const y = (e.clientY - box.top) / camera.view.value.zoom - BODY_PAD;
   const to = Math.max(
     0,
     Math.min(props.table.columns.length - 1, Math.floor(y / ROW_H)),

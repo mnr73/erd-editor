@@ -67,8 +67,15 @@ import ColumnEditor from "./ColumnEditor.vue";
 import IndexEditor from "./IndexEditor.vue";
 import NoteEditor from "./NoteEditor.vue";
 import RelationEditor from "./RelationEditor.vue";
+import { createFrameQueue } from "./frameQueue";
 import { useCanvasCamera } from "./useCanvasCamera";
-import { edgeScroll, screenToWorld, worldToScreen } from "./viewport";
+import {
+  edgeScroll,
+  panBy,
+  screenToWorld,
+  worldToScreen,
+  zoomAt,
+} from "./viewport";
 
 /**
  * The infinite canvas: dot grid, pan / zoom, selection (click, shift, marquee), dragging tables and
@@ -82,6 +89,7 @@ const doc = useDocumentStore();
 const editor = useEditorStore();
 const camera = useCanvasCamera();
 const root = useTemplateRef("root");
+const world = useTemplateRef("world");
 
 const uiDir = computed(() => (locale.value === "fa" ? "rtl" : "ltr"));
 const view = camera.view;
@@ -193,9 +201,20 @@ const gridStyle = computed(() => {
   return {
     backgroundSize: `${s}px ${s}px`,
     backgroundPosition: `${Math.round(view.value.x)}px ${Math.round(view.value.y)}px`,
-    backgroundImage: s < 6 ? "none" : undefined,
+    backgroundImage: s < 6 ? "none" : "",
   };
 });
+// Written straight to the DOM, NOT bound in the template: a binding would re-render this component,
+// and with it every table, on each frame of a pan or zoom.
+watch(
+  [worldStyle, gridStyle, root],
+  () => {
+    if (!root.value) return;
+    Object.assign(world.value.style, worldStyle.value);
+    Object.assign(root.value.style, gridStyle.value);
+  },
+  { flush: "post" },
+);
 const marqueeStyle = computed(() => {
   if (!marquee.value) return null;
   const r = rectFromPoints(marquee.value.a, marquee.value.b);
@@ -216,14 +235,20 @@ function localPoint(e) {
 
 /* ------------------------------- camera input -------------------------------- */
 
+/** Wheel, pinch and drag-pan events wait here and move the camera once per frame. */
+const moves = createFrameQueue((steps) => camera.run(steps));
+
 function onWheel(e) {
   e.preventDefault();
   const p = localPoint(e);
   if (e.ctrlKey || e.metaKey) {
     // pinch (ctrlKey from trackpads) and Ctrl+wheel: smooth multiplicative zoom
-    camera.zoomBy(Math.exp(-e.deltaY * 0.0022), p);
+    const factor = Math.exp(-e.deltaY * 0.0022);
+    moves.push((v) => zoomAt(v, v.zoom * factor, p));
   } else {
-    camera.pan(e.shiftKey ? -e.deltaY : -e.deltaX, e.shiftKey ? 0 : -e.deltaY);
+    const dx = e.shiftKey ? -e.deltaY : -e.deltaX;
+    const dy = e.shiftKey ? 0 : -e.deltaY;
+    moves.push((v) => panBy(v, dx, dy));
   }
 }
 
@@ -270,7 +295,9 @@ function onPointerDown(e) {
 
 function onPointerMove(e) {
   if (panning.value) {
-    camera.pan(e.clientX - panning.value.x, e.clientY - panning.value.y);
+    const dx = e.clientX - panning.value.x;
+    const dy = e.clientY - panning.value.y;
+    moves.push((v) => panBy(v, dx, dy));
     panning.value = { x: e.clientX, y: e.clientY };
   } else if (marquee.value) {
     marquee.value = { ...marquee.value, b: localPoint(e) };
@@ -1298,6 +1325,7 @@ onMounted(() => {
   root.value.addEventListener("wheel", onWheel, { passive: false });
 });
 onBeforeUnmount(() => {
+  moves.clear();
   stopLinkScroll();
   clearTimeout(fitTimer);
   observer?.disconnect();
@@ -1309,6 +1337,7 @@ onBeforeUnmount(() => {
 watch(
   () => doc.loadId,
   () => {
+    moves.clear(); // they belong to the document that was shown before
     needsFit = true;
     editor.clearSelection();
     maybeFit();
@@ -1353,7 +1382,7 @@ defineExpose({ camera });
   <div
     ref="root"
     class="canvas-grid relative h-full w-full touch-none overflow-hidden"
-    :style="{ ...gridStyle, cursor }"
+    :style="{ cursor }"
     role="application"
     aria-roledescription="diagram canvas"
     @pointerdown="onPointerDown"
@@ -1364,10 +1393,10 @@ defineExpose({ camera });
     @dblclick="onDoubleClick"
   >
     <div
+      ref="world"
       class="absolute top-0 left-0 origin-top-left"
       dir="ltr"
       data-world
-      :style="worldStyle"
     >
       <CanvasGroup
         v-for="g in doc.doc.groups"
@@ -1379,7 +1408,6 @@ defineExpose({ camera });
         :dx="drag?.moved && dragIds.has(g.id) ? drag.dx : 0"
         :dy="drag?.moved && dragIds.has(g.id) ? drag.dy : 0"
         :ui-dir="uiDir"
-        :zoom="view.zoom"
         :resizing="resize?.id === g.id ? resize.live : null"
         :renaming="editor.isRenamingGroup(g.id)"
         @pointerdown="onItemDown($event, g.id)"
@@ -1397,7 +1425,6 @@ defineExpose({ camera });
         :dragging="!!drag?.moved && dragIds.has(n.id)"
         :dx="drag?.moved && dragIds.has(n.id) ? drag.dx : 0"
         :dy="drag?.moved && dragIds.has(n.id) ? drag.dy : 0"
-        :zoom="view.zoom"
         :resizing="
           resize?.kind === 'note' && resize.id === n.id ? resize.live : null
         "
@@ -1433,7 +1460,6 @@ defineExpose({ camera });
         :dragging="!!drag?.moved && dragIds.has(tb.id)"
         :dx="drag?.moved && dragIds.has(tb.id) ? drag.dx : 0"
         :dy="drag?.moved && dragIds.has(tb.id) ? drag.dy : 0"
-        :zoom="view.zoom"
         :fk-keys="fkKeys"
         :index-keys="indexKeys"
         :lit-keys="litKeys"

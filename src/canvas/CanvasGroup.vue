@@ -6,6 +6,8 @@ import UiInlineEdit from "@/components/ui/UiInlineEdit.vue";
 import { IconNote } from "@/icons";
 import { RESIZE_HANDLES } from "@/model/geometry";
 
+import { useCanvasCamera } from "./useCanvasCamera";
+
 /**
  * Section frame behind the tables. The frame itself ignores the pointer (so box-selection and
  * clicks reach what is under it); only the title chip and, when selected, the 8 resize handles are
@@ -21,7 +23,6 @@ const props = defineProps({
   // live rect while a resize drag is running; null otherwise
   resizing: { type: Object, default: null },
   uiDir: { type: String, default: "ltr" }, // the chip sits at the start edge of the UI language
-  zoom: { type: Number, default: 1 },
   renaming: Boolean, // the title is being edited inline
 });
 const emit = defineEmits([
@@ -40,8 +41,10 @@ const mix = (pct, base = "transparent") =>
 const rect = computed(() => props.resizing ?? props.group);
 
 // Handles keep a constant on-screen size whatever the zoom
+// (the zoom is read here, not passed as a prop: only selected items re-render while zooming)
+const { view } = useCanvasCamera();
 const HANDLE = 9;
-const handleSize = computed(() => HANDLE / props.zoom);
+const handleSize = computed(() => HANDLE / view.value.zoom);
 const half = computed(() => handleSize.value / 2);
 const EDGE_HIT = 8; // px of the invisible edge strips that start a resize
 
@@ -70,7 +73,7 @@ function handleStyle(h) {
 }
 const isCorner = (h) => h.length === 2;
 const edges = computed(() => {
-  const t = EDGE_HIT / props.zoom;
+  const t = EDGE_HIT / view.value.zoom;
   return [
     {
       h: "n",
